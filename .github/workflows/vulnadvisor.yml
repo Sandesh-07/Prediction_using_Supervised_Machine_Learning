@@ -1,0 +1,48 @@
+# VulnAdvisor — reachability-aware dependency triage for Python.
+#
+# Scans on every push to main and on every pull request, then uploads the
+# JSON report — together with machine-validated fix suggestions — to your VulnAdvisor
+# dashboard. On pull requests it also posts those same one-click fixes in-line using the
+# built-in GITHUB_TOKEN (no GitHub App needed). The scan never sends source code; the fix
+# step runs the model call on the VulnAdvisor platform (it sends the code around each
+# finding to your own platform), so no model-key secret is needed. The setup PR body
+# explains the details.
+name: VulnAdvisor
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  vulnadvisor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install VulnAdvisor
+        run: pip install vulnadvisor
+      - name: Generate validated fixes
+        env:
+          VULNADVISOR_API_KEY: ${{ secrets.VULNADVISOR_API_KEY }}
+          API_URL: "https://vulnadvisor-api.onrender.com"
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: vulnadvisor fix --suggest-json vulnadvisor-fixes.json --path .
+      - name: Scan and upload the report
+        env:
+          VULNADVISOR_API_KEY: ${{ secrets.VULNADVISOR_API_KEY }}
+          API_URL: "https://vulnadvisor-api.onrender.com"
+        run: vulnadvisor scan . --upload --suggestions vulnadvisor-fixes.json
+      - name: Suggest validated fixes on the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: vulnadvisor suggest --from vulnadvisor-fixes.json
